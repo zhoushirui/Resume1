@@ -49,7 +49,7 @@ git push -u origin main
 ```text
 .
 ├── api/index.py       # Vercel FastAPI 入口
-├── index4.html        # 前端页面
+├── index.html         # 前端首页
 ├── server4.py         # 爬取与豆包 API
 ├── requirements.txt  # Python 依赖
 └── vercel.json        # Vercel 路由与函数配置

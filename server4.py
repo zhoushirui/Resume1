@@ -18,7 +18,7 @@ app = FastAPI()
 
 @app.get("/")
 def home():
-    return FileResponse(Path(__file__).with_name("index4.html"))
+    return FileResponse(Path(__file__).with_name("index.html"))
 
 
 class ScrapeRequest(BaseModel):
