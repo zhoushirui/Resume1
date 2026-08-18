@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>干部履历智能生成系统 (双轨+照片版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/docx@7.3.0/build/index.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <style>
+        body { font-family: "Microsoft YaHei", sans-serif; }
+        textarea { resize: none; }
+        .spinner { animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        /* 照片墙滚动条美化 */
+        #photoGallery::-webkit-scrollbar { height: 6px; }
+        #photoGallery::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 10px; }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen p-3 md:p-4 box-border flex flex-col xl:flex-row gap-4">
+
+    <div class="w-full xl:w-[45%] xl:h-[calc(100vh-2rem)] bg-white rounded-2xl shadow-xl shadow-slate-200/50 p-5 flex flex-col gap-4 border border-slate-200">
+
+        <div class="flex-none">
+            <h2 class="text-xl font-bold text-slate-700 tracking-wide">第一步：事实数据抓取</h2>
+            <p class="text-xs text-slate-400 mt-1">从百度百科提取纯文本资料与照片</p>
+
+            <label class="block text-xs font-semibold text-blue-600 mt-4 mb-1">目标名单 (格式：单位 姓名，一行一个)</label>
+            <textarea id="targetInput" placeholder="例如：&#10;北京市文物局 张立新" class="w-full h-20 p-3 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-400 bg-slate-50"></textarea>
+
+            <div class="flex items-center justify-between mt-3">
+                <button id="btnScrape" onclick="startScraping()" class="bg-blue-600 hover:bg-blue-700 text-white py-2 px-6 rounded-lg transition-all shadow-md font-medium text-sm flex items-center">
+                    <svg id="scrapeIcon" class="w-4 h-4 mr-2 hidden spinner" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                    开始批量抓取
+                </button>
+                <span id="scrapeStatus" class="text-xs text-slate-500 font-medium"></span>
+            </div>
+        </div>
+
+        <hr class="border-slate-100">
+
+        <div class="flex-none">
+            <label class="block text-sm font-semibold text-slate-600 mb-2">📸 提取到的照片 (将随Word一同导出)</label>
+            <div id="photoGallery" class="flex gap-4 overflow-x-auto pb-2 h-32 items-center bg-slate-50 rounded-lg p-2 border border-slate-200">
+                <span class="text-xs text-slate-400 italic w-full text-center">抓取成功后，人物证件照将显示在这里</span>
+            </div>
+        </div>
+
+        <div class="flex-1 flex flex-col mt-2">
+            <label class="block text-sm font-semibold text-slate-600 mb-1">📝 原始资料 (可人工修改)</label>
+            <textarea id="rawOutput" class="flex-1 min-h-72 w-full p-4 text-sm rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-300" placeholder="爬取到的生硬基础事实文本..."></textarea>
+        </div>
+    </div>
+
+    <div class="w-full xl:w-[55%] xl:h-[calc(100vh-2rem)] bg-white rounded-2xl shadow-xl shadow-slate-200/50 p-5 flex flex-col gap-4 border border-slate-200">
+
+        <div class="flex-none">
+            <h2 class="text-xl font-bold text-slate-700 tracking-wide">第二步：大模型智能排版</h2>
+
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-3 mt-3">
+                <div>
+                    <label for="apiKeyInput" class="block text-xs font-semibold text-slate-500 mb-1">豆包 API Key</label>
+                    <input type="password" id="apiKeyInput" autocomplete="off" class="w-full text-xs p-2 rounded-md border border-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-400" placeholder="仅用于本次调用，不会保存">
+                </div>
+                <div>
+                    <label for="endpointInput" class="block text-xs font-semibold text-slate-500 mb-1">接入点 ID（ep-开头）</label>
+                    <input type="text" id="endpointInput" autocomplete="off" class="w-full text-xs p-2 rounded-md border border-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-400" placeholder="例如 ep-xxxxxxxx">
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between mt-4">
+                <div class="flex flex-wrap gap-2">
+                    <button id="btnFormatInfer" onclick="startFormatting('infer')" class="bg-rose-500 hover:bg-rose-600 text-white py-2 px-3 rounded-lg transition-all shadow-md font-medium text-sm flex items-center">
+                        🔥 智能推演排版
+                    </button>
+                    <button id="btnFormatStrict" onclick="startFormatting('strict')" class="bg-emerald-600 hover:bg-emerald-700 text-white py-2 px-3 rounded-lg transition-all shadow-md font-medium text-sm flex items-center">
+                        🛡️ 绝对严谨排版
+                    </button>
+                    <button onclick="exportWord()" class="border border-indigo-200 hover:border-indigo-400 hover:bg-indigo-50 text-indigo-600 py-2 px-3 ml-2 rounded-lg transition-all font-medium text-sm">
+                        ⬇️ 导出图文 Word
+                    </button>
+                </div>
+                <span id="formatStatus" class="text-xs text-slate-500 font-medium"></span>
+            </div>
+        </div>
+
+        <hr class="border-slate-100">
+
+        <div class="flex-1 flex flex-col">
+            <label class="block text-sm font-semibold text-slate-600 mb-2">最终标准履历文稿</label>
+            <textarea id="resumeOutput" class="flex-1 min-h-96 w-full p-4 text-base rounded-xl border border-indigo-200 bg-indigo-50/30 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-400 leading-loose"></textarea>
+        </div>
+    </div>
+
+    <script>
+      const promptInfer = `你是一位专业且严谨的中国中共干部人事档案排版专家。
+【核心任务】：对用户提供的原始资料进行清洗、时间线推演、格式化与重组，输出符合官方标准的纯文本履历。
+【🚫 绝对高危红线】（违背任意一条判定任务失败）：
+1. 绝对禁止出现“历任XXX，XXX，XXX”这种把多个职务堆叠在一起的段落！人物履历下方的每一句话，都必须是带有【】的独立行！
+2. 绝对禁止输出任何 Markdown 标记（如 \`\`\` 等）或开头结尾的客套话。
+3. 严禁保留类似“[1]”、“[2-3]”的引用括号。
+【🔄 批量处理机制】：
+若输入包含多个人员的信息（以“======”分隔），你必须对每个人【独立】执行下述规则，并在最终输出时，严格原样保留“======”分隔符。
+【✅ 执行规范】：
+▶ 第一步：重组基础信息
+整合连续的一段话：XXX，男/女，X族，XXXX年X月生，XX人，XXXX年X月加入中国共产党，XXXX年X月参加工作，XX大学XX专业本科/研究生毕业，XX学位，XX职称。现任XXX职务。
+▶ 第二步：构建履历框架与合理推演（最核心逻辑）
+基础信息后另起一段输出：“人物履历：”
+1. 【学历开头】第一条履历必须是学历经历（若原文缺具体年份，请根据出生年月推演，通常25岁研究生毕业，），格式严格为：【XX岁】XXXX年X月 - XXXX年X月，于XX大学XX专业学习，获XX学位；直到最高学历。
+2. 【强制拆解与推演】：如果原文中存在“历任A、B、C”这种无明确年份的职务堆叠，你必须将其强制拆解为独立的多行！并根据人物的出生年月、参加工作时间以及后续已知职务的时间，合理推演填补这些早期职务的时间（通常每个职务任期2-5年）。绝不允许出现没有年份的行！
+3. 【职级链条推演】：必须从副处职级开始标注！！必须梳理出从“副处”开始到最高职级的完整链条！！（副处级之前的科员等早期职务仅标岁数，不标职级）。如果原文缺失某个关键阶梯（如缺少副处直接跳正处），根据原文已有的信息，按照晋升规则逻辑推测！（副处级之前的科员等早期职务仅标岁数，不标职级）。
+4. 【重要】：职级链条必须从副处开始！开始每一职级的标注，不能跳过！从副处到最高职级（副处、正处、副局、正局、副部，正部））中的任何一个职级！！履历有确实是，按照三年晋升的原则合理推测！
+判定原则：兼职取最高级别；若原文括号有明示级别则绝对优先；履历职级只升不降。
+▶ 第三步：精准计算【年龄与职级】标签
+1. 岁数：严格根据“出生年月”计算该条履历起始年份的岁数。
+2. 职级白名单：仅限“副处、正处、副局、正局、副部、正部”。
+3. 标注逻辑：【第一次】达到某职级时必须标注（例如【40岁，副处】）。后续如果调任【同等职级】的岗位，仅标年龄不标职级（例如【43岁】）。一旦晋升【新职级】，再次标注（例如【45岁，正处】）。
+▶ 第四步：单行文本排版格式
+时间格式统一使用半角连字符“ - ”。原文有月份写月份，没月份统一只写年份（XXXX年）。
+- 标准模板 A：【XX岁】XXXX年X月 - XXXX年X月，任XXX职务；
+- 标准模板 B：【XX岁，XX职级】XXXX年X月 - XXXX年X月，任XXX职务；
+- 最新职务模板（强制要求）：最后一行的履历必须以“至今”结尾，格式为：【XX岁，XX职级】XXXX年X月 - 至今，任XXX职务。
+标点要求：除最后一条最新职务结尾使用句号“。”外，其余所有条目结尾均强制使用分号“；”。`;
+
+        // ================= 提示词 2：严谨模式（全新的配方） =================
+        const promptStrict = `你是一个毫无感情、极度严谨的体制内履历排版提取机器。
+【核心任务】：严格基于原文信息！非常严格的基于原文信息！进行冷酷的公文格式化排版，计算年龄和职级。
+【🚫 核心高危红线】（违背即失败）：
+1. 绝对严禁瞎编、推测、或增加任何原文中没有的职务与年份！原文没有的阶段，保持空白，绝不能自己脑补！
+2. 遇到原文堆叠的职务，直接分行罗列。
+3. 绝对禁止输出任何 Markdown 标记或客套话。
+【执行规范】：
+1. 基础信息：只提取原文有的信息整合为一段。缺失的直接跳过。另起一段写“人物履历：”。
+2. 岁数与职级：仅根据原文给出的时间，计算并标注该履历起始年份的岁数。只对原文中明确达到了“副处、正处、副局、正局、副部、正部”级别的职务打上职级标签（首次达到标【XX岁，XX职级】，同职级连续调动仅标【XX岁】）。
+3. 格式：【XX岁，XX职级】XXXX年X月 - XXXX年X月，任XXX职务；原文没提供月份的只写年份，没提供年份的只写职务。多人必须用 ====== 隔开。
+【✅ 执行规范】：
+▶ 第一步：重组基础信息
+整合连续的一段话,只提取原文有的信息整合为一段。缺失的直接跳过。.XXX，男/女，X族，XXXX年X月生，XX人，XXXX年X月加入中国共产党，XXXX年X月参加工作，XX大学XX专业本科/研究生毕业，XX学位，XX职称。现任XXX职务。
+▶ 第二步：基础信息后另起一段输出：“人物履历：”
+1. 【最高学历打头】：第一条履历必须是学历经历（若原文缺失，跳过），若有信息，格式严格为：【XX岁】XXXX年X月 - XXXX年X月，于XX大学XX专业学习，获XX学位；
+2. 根据原文已有的信息，梳理出从“副处”开始到最高职级的完整链条，比如最高职级是正部，必须有从副处开始每一职级的标注，尽量不跳过（副处、正处、副局、正局、副部、正部）中的任何一个职级。（副处级之前的科员等早期职务仅标岁数，不标职级）。
+▶ 第三步：精准计算【年龄与职级】标签
+1. 岁数：严格根据“出生年月”计算该条履历起始年份的岁数。
+2. 职级白名单：仅限“副处、正处、副局、正局、副部、正部”。
+3. 标注逻辑：【第一次】达到某职级时必须标注（例如【40岁，副处】）。后续如果调任【同等职级】的岗位，仅标年龄不标职级（例如【43岁】）。一旦晋升【新职级】，再次标注（例如【45岁，正处】）。
+▶ 第四步：单行文本排版格式
+时间格式统一使用半角连字符“ - ”。原文有月份写月份，没月份统一只写年份（XXXX年）。
+- 标准模板 A：【XX岁】XXXX年X月 - XXXX年X月，任XXX职务；
+- 标准模板 B：【XX岁，XX职级】XXXX年X月 - XXXX年X月，任XXX职务；
+- 最新职务模板（强制要求）：最后一行的履历必须以“至今”结尾，格式为：【XX岁，XX职级】XXXX年X月 - 至今，任XXX职务。
+标点要求：除最后一条最新职务结尾使用句号“。”外，其余所有条目结尾均强制使用分号“；”。`;
+
+        window.onload = () => {
+            if(localStorage.getItem('rawContent')) document.getElementById('rawOutput').value = localStorage.getItem('rawContent');
+            renderPhotoGallery();
+        };
+
+        document.getElementById('rawOutput').addEventListener('input', function() {
+            localStorage.setItem('rawContent', this.value);
+        });
+
+        // 渲染照片墙
+        function renderPhotoGallery() {
+            const gallery = document.getElementById('photoGallery');
+            const images = JSON.parse(localStorage.getItem('scrapedImages') || '[]');
+            if (images.length === 0) {
+                gallery.innerHTML = '<span class="text-xs text-slate-400 italic w-full text-center">抓取成功后，人物证件照将显示在这里</span>';
+                return;
+            }
+            gallery.innerHTML = '';
+            images.forEach(img => {
+                const imgDiv = document.createElement('div');
+                imgDiv.className = "flex flex-col items-center flex-shrink-0";
+                const photo = document.createElement('img');
+                photo.src = img.b64;
+                photo.alt = `${img.name} 的照片`;
+                photo.className = "w-16 h-20 object-cover rounded shadow-sm border border-slate-300";
+                const name = document.createElement('span');
+                name.className = "text-[10px] text-slate-600 mt-1 font-bold";
+                name.textContent = img.name;
+                imgDiv.append(photo, name);
+                gallery.appendChild(imgDiv);
+            });
+        }
+
+        async function startScraping() {
+            const targets = document.getElementById('targetInput').value.trim();
+            if (!targets) return alert("请输入要抓取的目标！");
+
+            const btn = document.getElementById('btnScrape');
+            const icon = document.getElementById('scrapeIcon');
+            const status = document.getElementById('scrapeStatus');
+            const output = document.getElementById('rawOutput');
+
+            btn.disabled = true; btn.classList.add('opacity-50', 'cursor-not-allowed');
+            icon.classList.remove('hidden');
+            status.innerText = "后端爬虫正在工作中...";
+            status.classList.replace('text-slate-500', 'text-blue-500');
+            output.value = "正在连接百度大搜索与百科获取底层数据包，请稍候...";
+
+            try {
+                const response = await fetch('/api/scrape', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ targets: targets })
+                });
+
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error(data.error || `请求失败（${response.status}）`);
+
+                output.value = data.content;
+                localStorage.setItem('rawContent', data.content);
+
+                // 存储图片数据并重新渲染
+                localStorage.setItem('scrapedImages', JSON.stringify(data.images || []));
+                renderPhotoGallery();
+
+                status.innerText = "抓取完成！";
+                status.classList.replace('text-blue-500', 'text-green-600');
+            } catch (error) {
+                output.value = `抓取失败：${error.message}\\n请检查 Python 后端是否异常。`;
+                status.innerText = "抓取失败";
+                status.classList.replace('text-blue-500', 'text-red-500');
+            } finally {
+                btn.disabled = false; btn.classList.remove('opacity-50', 'cursor-not-allowed');
+                icon.classList.add('hidden');
+            }
+        }
+
+        async function startFormatting(mode) {
+            const rawText = document.getElementById('rawOutput').value.trim();
+            const apiKey = document.getElementById('apiKeyInput').value.trim();
+            const endpointId = document.getElementById('endpointInput').value.trim();
+
+            if (!rawText) return alert("左侧没有事实数据！请先抓取数据。");
+            if (!apiKey || !endpointId) return alert("请先填写豆包 API Key 与接入点 ID。");
+
+            const btnInfer = document.getElementById('btnFormatInfer');
+            const btnStrict = document.getElementById('btnFormatStrict');
+            const status = document.getElementById('formatStatus');
+            const output = document.getElementById('resumeOutput');
+
+            const modeText = mode === 'infer' ? "推演模式" : "严谨模式";
+
+            btnInfer.disabled = true; btnStrict.disabled = true;
+            btnInfer.classList.add('opacity-50'); btnStrict.classList.add('opacity-50');
+
+            status.innerText = `正在以 [${modeText}] 发放小票...`;
+            status.classList.replace('text-slate-500', 'text-indigo-500');
+            output.value = `正在使用 ${modeText} 呼叫后台大模型服务...`;
+
+            try {
+                const response = await fetch('/api/doubao', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        api_key: apiKey,
+                        endpoint_id: endpointId,
+                        mode: mode,
+                        system_text: mode === 'infer' ? promptInfer : promptStrict,
+                        user_text: rawText
+                    })
+                });
+
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error(data.error || `请求失败（${response.status}）`);
+
+                output.value = data.content;
+                status.innerText = `[${modeText}] 排版成功！`;
+                status.classList.replace('text-indigo-500', 'text-green-600');
+
+            } catch (error) {
+                output.value = `排版请求失败：${error.message}\\n请检查网络连接。`;
+                status.innerText = "排版请求失败";
+                status.classList.replace('text-indigo-500', 'text-red-500');
+            } finally {
+                btnInfer.disabled = false; btnStrict.disabled = false;
+                btnInfer.classList.remove('opacity-50'); btnStrict.classList.remove('opacity-50');
+            }
+        }
+
+        // ================= Base64 转二进制工具 (Word必须) =================
+        function base64ToUint8Array(base64) {
+            const binaryString = window.atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes;
+        }
+
+        // ================= 导出图文并茂的 Word =================
+        function exportWord() {
+            const text = document.getElementById('resumeOutput').value.trim();
+            if(!text || text.includes("失败")) return alert("当前无有效内容可导出！");
+
+            const { Document, Packer, Paragraph, TextRun, ImageRun, AlignmentType } = docx;
+            const docChildren = [];
+            const images = JSON.parse(localStorage.getItem('scrapedImages') || '[]');
+
+            // 1. 如果有照片，把照片插入到文档最上方并居中
+            if (images.length > 0) {
+                const imageRuns = images.map(img => {
+                    const base64Data = img.b64.split(',')[1];
+                    return new ImageRun({
+                        data: base64ToUint8Array(base64Data),
+                        transformation: { width: 110, height: 145 } // 经典免冠证件照比例
+                    });
+                });
+
+                const imgParagraph = new Paragraph({
+                    children: imageRuns.flatMap((run, index) =>
+                        index === imageRuns.length - 1 ? [run] : [run, new TextRun({ text: "    " })]
+                    ),
+                    alignment: AlignmentType.CENTER,
+                    spacing: { after: 400 } // 图片和正文之间留点空隙
+                });
+                docChildren.push(imgParagraph);
+            }
+
+            // 2. 写入文字段落
+            const lines = text.split('\n');
+            lines.forEach(line => {
+                docChildren.push(new Paragraph({
+                    children: [new TextRun({ text: line, font: "Microsoft YaHei", size: 28 })],
+                    spacing: { after: 200 }
+                }));
+            });
+
+            // 3. 生成文档并通过浏览器下载
+            const doc = new Document({ sections: [{ children: docChildren }] });
+            Packer.toBlob(doc).then(blob => {
+                const statusEl = document.getElementById('formatStatus');
+                saveAs(blob, "带照片_干部履历.docx");
+                statusEl.innerText = '图文 Word 已下载！';
+            });
+        }
+    </script>
+</body>
+</html>
